@@ -80,6 +80,17 @@ pub enum Node {
         /// Its width in pixels (none: all the room left in its row).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<f32>,
+        /// It takes the keyboard when it appears. Ardoise 2.16.
+        #[serde(default, skip_serializing_if = "is_default")]
+        focus: bool,
+        /// What Shift+Enter (and Shift+F3) sends, with the text; F3 then
+        /// sends `submit` too (a search, going back). Ardoise 2.16.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        submit_back: Option<String>,
+        /// What Escape sends (closing a search); the terminal of the panel
+        /// then takes the keyboard back. Ardoise 2.16.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cancel: Option<String>,
     },
     Checkbox {
         id: String,
@@ -94,6 +105,10 @@ pub enum Node {
         selected: Option<String>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         placeholder: String,
+        /// The editor adds, after the options, the fixed-width fonts that
+        /// are installed (the plugin can't know them). Ardoise 2.16.
+        #[serde(default, skip_serializing_if = "is_default")]
+        monospace_fonts: bool,
     },
     /// Rows to click; a click sends the `id` of the list and of the row.
     List {
@@ -470,6 +485,75 @@ pub struct Screen {
     /// Its height in pixels (none: all the room left). Ardoise 2.11.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u16>,
+    /// What a search found on the visible lines. With any, they are marked
+    /// instead of `highlight`. Ardoise 2.16, as the fields below.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<ScreenMark>,
+    /// The number of the first visible line, counted since the program
+    /// started: it names a line even as the text moves. With it, the plugin
+    /// keeps the selection (see [`ScreenInput::Select`]), which can then be
+    /// longer than the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<u64>,
+    /// For each visible line, whether it goes on in the next one (a long
+    /// line wrapped).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrapped: Vec<bool>,
+    /// What is selected, as the plugin keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<ScreenSelection>,
+    /// When it changes (and is not 0), the screen takes the keyboard: a
+    /// terminal just opened or chosen.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub focus: u64,
+    /// The family of its font, which must be installed and of fixed width
+    /// (none: the editor's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// The size of its text in pixels (none: the usual one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<u16>,
+    /// What the right click offers after Copy and Paste, which are the
+    /// editor's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<ScreenAction>,
+}
+
+/// Cells of a visible line a search found: columns `start` to `end`, the end
+/// excluded.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenMark {
+    pub row: u16,
+    pub start: u16,
+    pub end: u16,
+    /// The one the search stands on.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub current: bool,
+}
+
+/// A selection, from a cell to another, both included: (line, column), the
+/// lines numbered as [`Screen::top`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenSelection {
+    pub from: (u64, u16),
+    pub to: (u64, u16),
+    /// What it holds, lines that were wrapped put back together.
+    pub text: String,
+}
+
+/// An entry of the menu of a screen: `ui/event` with `action` when chosen.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenAction {
+    pub label: String,
+    pub action: String,
+    /// Its shortcut while the screen has the keyboard: a letter, with
+    /// Ctrl+Shift (Cmd on macOS; not `c` nor `v`, which copy and paste), or
+    /// `PageUp` / `PageDown`, with Ctrl.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// A line above it, which starts a group.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub separated: bool,
 }
 
 /// Cells of a line that look the same, from column `col`. A wide glyph
@@ -526,6 +610,11 @@ pub enum ScreenInput {
     Resize { rows: u16, cols: u16 },
     /// The wheel over the history: lines up (positive) or down.
     Scroll { lines: i32 },
+    /// Cells were selected, both ends included, with the lines numbered as
+    /// [`Screen::top`] (a screen that gives it). Ardoise 2.16.
+    Select { from: (u64, u16), to: (u64, u16) },
+    /// Nothing is selected any more.
+    Deselect,
 }
 
 impl ScreenInput {
@@ -597,6 +686,9 @@ pub fn input(
         submit: None,
         secret: false,
         width: None,
+        focus: false,
+        submit_back: None,
+        cancel: None,
     }
 }
 
@@ -641,6 +733,7 @@ pub fn select(
         options: options.into_iter().map(Into::into).collect(),
         selected,
         placeholder: String::new(),
+        monospace_fonts: false,
     }
 }
 
@@ -895,10 +988,45 @@ impl Node {
         self
     }
 
+    /// A field takes the keyboard when it appears.
+    pub fn focused(mut self) -> Self {
+        if let Node::Input { focus, .. } = &mut self {
+            *focus = true;
+        }
+        self
+    }
+
+    /// What Shift+Enter sends in a field.
+    pub fn on_submit_back(mut self, action: impl Into<String>) -> Self {
+        if let Node::Input { submit_back, .. } = &mut self {
+            *submit_back = Some(action.into());
+        }
+        self
+    }
+
+    /// What Escape sends in a field.
+    pub fn on_cancel(mut self, action: impl Into<String>) -> Self {
+        if let Node::Input { cancel, .. } = &mut self {
+            *cancel = Some(action.into());
+        }
+        self
+    }
+
     /// Hides what is typed in a field.
     pub fn secret(mut self) -> Self {
         if let Node::Input { secret, .. } = &mut self {
             *secret = true;
+        }
+        self
+    }
+
+    /// Offers the installed fixed-width fonts too, in a choice.
+    pub fn with_monospace_fonts(mut self) -> Self {
+        if let Node::Select {
+            monospace_fonts, ..
+        } = &mut self
+        {
+            *monospace_fonts = true;
         }
         self
     }
@@ -1243,5 +1371,54 @@ mod grid_tests {
 
     fn editor_plain() -> Node {
         editor("e", "", "")
+    }
+
+    #[test]
+    fn a_search_field_and_the_menu_of_a_screen_travel_and_stay_optional() {
+        let plain = serde_json::to_value(input("q", "", "")).unwrap();
+        for key in ["focus", "submit_back", "cancel"] {
+            assert!(plain.get(key).is_none(), "{key}");
+        }
+        let search = input("q", "a", "")
+            .focused()
+            .on_submit("older")
+            .on_submit_back("newer")
+            .on_cancel("close");
+        let json = serde_json::to_value(&search).unwrap();
+        assert_eq!(json["submit_back"], "newer");
+        assert_eq!(serde_json::from_value::<Node>(json).unwrap(), search);
+        let screen = Screen {
+            marks: vec![ScreenMark {
+                row: 1,
+                start: 2,
+                end: 5,
+                current: true,
+            }],
+            top: Some(7),
+            wrapped: vec![true, false],
+            selection: Some(ScreenSelection {
+                from: (7, 0),
+                to: (8, 3),
+                text: "abc".into(),
+            }),
+            focus: 2,
+            font: Some("Fira Code".into()),
+            font_size: Some(15),
+            menu: vec![ScreenAction {
+                label: "Find".into(),
+                action: "search".into(),
+                key: Some("f".into()),
+                separated: true,
+            }],
+            ..Screen::default()
+        };
+        let json = serde_json::to_value(&screen).unwrap();
+        assert_eq!(serde_json::from_value::<Screen>(json).unwrap(), screen);
+        let fonts = select("font", ["Default"], None).with_monospace_fonts();
+        let json = serde_json::to_value(&fonts).unwrap();
+        assert_eq!(json["monospace_fonts"], true);
+        assert_eq!(serde_json::from_value::<Node>(json).unwrap(), fonts);
+        let plain = serde_json::to_value(select("s", ["a"], None)).unwrap();
+        assert!(plain.get("monospace_fonts").is_none());
     }
 }
