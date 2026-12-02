@@ -32,6 +32,10 @@ pub enum Node {
         children: Vec<Node>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spacing: Option<f32>,
+        /// The children start at the top instead of being centered (a list
+        /// and its detail). Ardoise 2.18.
+        #[serde(default, skip_serializing_if = "is_default")]
+        top: bool,
     },
     Text {
         text: String,
@@ -651,6 +655,7 @@ pub fn row(children: impl IntoIterator<Item = Node>) -> Node {
     Node::Row {
         children: children.into_iter().collect(),
         spacing: None,
+        top: false,
     }
 }
 
@@ -850,6 +855,14 @@ impl Node {
     pub fn spacing(mut self, value: f32) -> Self {
         if let Node::Column { spacing, .. } | Node::Row { spacing, .. } = &mut self {
             *spacing = Some(value);
+        }
+        self
+    }
+
+    /// The children of a row start at the top, not centered.
+    pub fn top(mut self) -> Self {
+        if let Node::Row { top, .. } = &mut self {
+            *top = true;
         }
         self
     }
