@@ -265,6 +265,17 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         height: Option<f32>,
     },
+    /// The changes of one file, side by side, drawn by the editor as it does
+    /// its own diffs. `patch` is a unified diff (one file). With `rollback`,
+    /// each block of changes has an arrow that puts it back: it sends this
+    /// action with the index of the block (from 0) as a `String` value.
+    /// Ardoise 2.19.
+    Diff {
+        id: String,
+        patch: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rollback: Option<String>,
+    },
 }
 
 /// A grid of cells (see [`Node::Grid`]).
@@ -942,6 +953,15 @@ pub fn space(height: f32) -> Node {
     Node::Space { height }
 }
 
+/// A diff of one file (a unified patch), side by side.
+pub fn diff(id: impl Into<String>, patch: impl Into<String>) -> Node {
+    Node::Diff {
+        id: id.into(),
+        patch: patch.into(),
+        rollback: None,
+    }
+}
+
 pub fn scroll(child: Node) -> Node {
     Node::Scroll {
         child: Box::new(child),
@@ -1078,6 +1098,14 @@ impl Node {
     pub fn with_label(mut self) -> Self {
         if let Node::Button { show_label, .. } = &mut self {
             *show_label = true;
+        }
+        self
+    }
+
+    /// The arrows of a diff put a block back: they send this action.
+    pub fn on_rollback(mut self, action: impl Into<String>) -> Self {
+        if let Node::Diff { rollback, .. } = &mut self {
+            *rollback = Some(action.into());
         }
         self
     }
@@ -1624,5 +1652,21 @@ mod grid_tests {
         assert_eq!(serde_json::from_value::<Node>(json).unwrap(), fonts);
         let plain = serde_json::to_value(select("s", ["a"], None)).unwrap();
         assert!(plain.get("monospace_fonts").is_none());
+    }
+
+    #[test]
+    fn a_diff_node_carries_its_patch_and_the_action_of_its_arrows() {
+        let node = diff("d", "--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y\n").on_rollback("back");
+        let json = serde_json::to_string(&node).unwrap();
+        assert!(
+            json.contains("\"type\":\"diff\"") && json.contains("\"rollback\":\"back\""),
+            "{json}"
+        );
+        let back: Node = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, node);
+        // Without the action, nothing is said of it.
+        assert!(!serde_json::to_string(&diff("d", ""))
+            .unwrap()
+            .contains("rollback"));
     }
 }
