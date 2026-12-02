@@ -47,8 +47,8 @@ use crate::protocol::{
     Level, LineParams, MergeParams, Message, Named, NotifyParams, OpenFileParams, OpenTextParams,
     PanelParams, PickFileParams, PickSavePathParams, PublishParams, RenameParams, RenderParams,
     ReplaceTextParams, RpcError, RunMarksParams, SaveFileParams, SearchItem, SearchItemsParams,
-    SearchPickedParams, SetBaseParams, SetOriginParams, Settings, StatusParams, TabDirtyParams,
-    TabParams, UiEvent,
+    SearchPickedParams, SetBaseParams, SetOriginParams, Settings, SettingsMode, SettingsPending,
+    StatusParams, TabDirtyParams, TabParams, UiEvent,
 };
 use crate::spell::{
     CheckParams, CheckResult, Language as SpellLanguage, LearnParams, SuggestParams,
@@ -106,6 +106,20 @@ pub trait Plugin {
     /// A file or folder was renamed or moved (`file_renamed`).
     fn file_renamed(&mut self, host: &Host, from: &Path, to: &Path) {}
     fn settings_changed(&mut self, host: &Host, settings: &Settings) {}
+    /// The editor keeps the changes of a settings panel waiting (`draft`):
+    /// the plugin then keeps its own until [`Plugin::settings_apply`], and
+    /// tells how many wait with [`Host::settings_pending`]. Without this
+    /// call the plugin keeps what is changed at once.
+    fn settings_mode(&mut self, host: &Host, draft: bool) {}
+    /// Apply (or Close) in the Preferences: keep what was changed in the
+    /// settings panel.
+    fn settings_apply(&mut self, host: &Host, panel: &str) {}
+    /// Cancel in the Preferences: go back to what was kept, and draw the
+    /// panel again.
+    fn settings_cancel(&mut self, host: &Host, panel: &str) {}
+    /// Reset in the Preferences: the defaults of the panel, waiting for
+    /// Apply like any change.
+    fn settings_reset(&mut self, host: &Host, panel: &str) {}
     /// The folders open as projects changed (`workspace_changed`).
     fn workspace_changed(&mut self, host: &Host, folders: &[std::path::PathBuf]) {}
     /// The file in front changed (`active_file` in the manifest).
@@ -234,6 +248,18 @@ impl Host {
             code: codes::INVALID_PARAMS,
             message: e.to_string(),
         })
+    }
+
+    /// Tells how many changes wait in a settings panel (see
+    /// [`Plugin::settings_mode`]).
+    pub fn settings_pending(&self, panel: &str, count: usize) {
+        self.notification(
+            methods::SETTINGS_PENDING,
+            SettingsPending {
+                panel: panel.to_string(),
+                count,
+            },
+        );
     }
 
     /// Replaces what a panel shows.
@@ -869,6 +895,26 @@ fn dispatch(plugin: &mut impl Plugin, host: &Host, method: &str, params: Value) 
                 plugin.settings_changed(host, &settings);
             }
         }
+        methods::SETTINGS_MODE => {
+            if let Some(mode) = parse::<SettingsMode>(params) {
+                plugin.settings_mode(host, mode.draft);
+            }
+        }
+        methods::SETTINGS_APPLY => {
+            if let Some(p) = parse::<PanelParams>(params) {
+                plugin.settings_apply(host, &p.panel);
+            }
+        }
+        methods::SETTINGS_CANCEL => {
+            if let Some(p) = parse::<PanelParams>(params) {
+                plugin.settings_cancel(host, &p.panel);
+            }
+        }
+        methods::SETTINGS_RESET => {
+            if let Some(p) = parse::<PanelParams>(params) {
+                plugin.settings_reset(host, &p.panel);
+            }
+        }
         _ => {}
     }
 }
@@ -1050,6 +1096,71 @@ mod tests {
                     id: 2,
                     result: Ok(Value::Null)
                 },
+            ]
+        );
+    }
+
+    #[derive(Default)]
+    struct Drafts {
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Plugin for Drafts {
+        fn settings_mode(&mut self, host: &Host, draft: bool) {
+            self.seen.lock().unwrap().push(format!("mode {draft}"));
+            host.settings_pending("settings", 0);
+        }
+        fn settings_apply(&mut self, _: &Host, panel: &str) {
+            self.seen.lock().unwrap().push(format!("apply {panel}"));
+        }
+        fn settings_cancel(&mut self, _: &Host, panel: &str) {
+            self.seen.lock().unwrap().push(format!("cancel {panel}"));
+        }
+        fn settings_reset(&mut self, host: &Host, panel: &str) {
+            self.seen.lock().unwrap().push(format!("reset {panel}"));
+            host.settings_pending(panel, 3);
+        }
+    }
+
+    #[test]
+    fn the_plugin_keeps_what_is_changed_in_a_settings_panel_until_it_is_applied() {
+        let input = framed(&[
+            Message::notification(methods::SETTINGS_MODE, json!({"draft": true})),
+            Message::notification(methods::SETTINGS_RESET, json!({"panel": "settings"})),
+            Message::notification(methods::SETTINGS_CANCEL, json!({"panel": "settings"})),
+            Message::notification(methods::SETTINGS_APPLY, json!({"panel": "settings"})),
+            Message::request(1, methods::SHUTDOWN, Value::Null),
+        ]);
+        let out = Shared::default();
+        let plugin = Drafts::default();
+        let seen = plugin.seen.clone();
+        run_on(
+            BufReader::new(io::Cursor::new(input)),
+            Box::new(out.clone()),
+            plugin,
+        )
+        .unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![
+                "mode true",
+                "reset settings",
+                "cancel settings",
+                "apply settings"
+            ]
+        );
+        let written = read_all(&out.0.lock().unwrap());
+        assert_eq!(
+            written[..2],
+            [
+                Message::notification(
+                    methods::SETTINGS_PENDING,
+                    json!({"panel": "settings", "count": 0})
+                ),
+                Message::notification(
+                    methods::SETTINGS_PENDING,
+                    json!({"panel": "settings", "count": 3})
+                ),
             ]
         );
     }

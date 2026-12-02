@@ -103,6 +103,25 @@ pub mod methods {
     /// Notification, [`Settings`](super::Settings): the language or the
     /// theme of the editor changed.
     pub const SETTINGS_CHANGED: &str = "event/settingsChanged";
+    /// Notification, [`SettingsMode`](super::SettingsMode), sent after
+    /// `initialize` by an editor that can keep the changes of a settings
+    /// panel waiting (Ardoise 2.18). Without it, the plugin keeps what is
+    /// changed at once, as it always did.
+    pub const SETTINGS_MODE: &str = "settings/mode";
+    /// Notification, [`PanelParams`](super::PanelParams): the user applied
+    /// the settings (Apply, or Close): the plugin keeps what was changed in
+    /// the panel.
+    pub const SETTINGS_APPLY: &str = "settings/apply";
+    /// Notification, [`PanelParams`](super::PanelParams): the user gave up
+    /// what was changed in the panel: the plugin goes back to what it kept.
+    pub const SETTINGS_CANCEL: &str = "settings/cancel";
+    /// Notification, [`PanelParams`](super::PanelParams): the user asked for
+    /// the defaults of the panel: they wait, like any change, for Apply.
+    pub const SETTINGS_RESET: &str = "settings/reset";
+    /// Notification from the plugin, [`SettingsPending`](super::SettingsPending):
+    /// how many changes wait in a panel (the editor shows it, and the dot of
+    /// the page).
+    pub const SETTINGS_PENDING: &str = "settings/pending";
     /// Request, [`LintParams`](crate::lint::LintParams) →
     /// [`LintResult`](crate::lint::LintResult): the problems of a file.
     /// Only to the plugins with `contributes.linter`.
@@ -293,6 +312,21 @@ pub struct Context {
 pub struct PanelParams {
     /// The id of the panel, as in the manifest.
     pub panel: String,
+}
+
+/// What the editor does with the changes of the settings panels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsMode {
+    /// The changes wait for `settings/apply` (and can be given up with
+    /// `settings/cancel`).
+    pub draft: bool,
+}
+
+/// How many changes wait in a settings panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsPending {
+    pub panel: String,
+    pub count: usize,
 }
 
 /// Something the user did in a panel. `action` is the `action` of a button,
