@@ -1334,7 +1334,6 @@ mod tests {
             .unwrap()
             .contains("enabled"));
     }
-    use super::*;
     use serde_json::json;
 
     #[test]
