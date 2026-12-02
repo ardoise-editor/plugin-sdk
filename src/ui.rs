@@ -32,6 +32,10 @@ pub enum Node {
         children: Vec<Node>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spacing: Option<f32>,
+        /// The children start at the top instead of being centered (a list
+        /// and its detail). Ardoise 2.18.
+        #[serde(default, skip_serializing_if = "is_default")]
+        top: bool,
     },
     Text {
         text: String,
@@ -91,6 +95,11 @@ pub enum Node {
         /// then takes the keyboard back. Ardoise 2.16.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cancel: Option<String>,
+        /// A small folder button inside the field, at its right: it sends
+        /// this action (the plugin then asks for a file with
+        /// [`Host::pick_file`](crate::Host::pick_file)). Ardoise 2.18.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        browse: Option<String>,
     },
     Checkbox {
         id: String,
@@ -146,6 +155,46 @@ pub enum Node {
     /// `{"item", "kind": "click"}`, its chevron `{"item", "kind": "toggle"}`:
     /// the plugin decides what opens (it may load the children then).
     Tree { id: String, items: Vec<TreeItem> },
+    /// Its children in a bordered card (a block of a settings page).
+    /// Ardoise 2.18.
+    Card {
+        children: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spacing: Option<f32>,
+    },
+    /// A small pill that tells a state (`installed`, `not installed`).
+    /// Ardoise 2.18.
+    Badge {
+        text: String,
+        #[serde(default, skip_serializing_if = "is_default")]
+        tone: Tone,
+    },
+    /// A switch. Each change sends `ui/event` with the `id` and a yes / no.
+    /// Not `enabled`, it only shows a state. Ardoise 2.18.
+    Switch {
+        id: String,
+        checked: bool,
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        enabled: bool,
+    },
+    /// Cards to choose one from, each a round mark, the `label` in bold and
+    /// the `detail` under it; a click sends the `id` of the cards and of the
+    /// item. Ardoise 2.18.
+    Radios {
+        id: String,
+        items: Vec<Item>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+    },
+    /// A note across the panel: a `Tone::Warn` one warns, the others inform.
+    /// Ardoise 2.18.
+    Notice {
+        text: String,
+        #[serde(default, skip_serializing_if = "is_default")]
+        tone: Tone,
+    },
+    /// A small “?” whose bubble says `text` under a `title`. Ardoise 2.18.
+    Help { title: String, text: String },
     /// A thin line across.
     Separator,
     /// Empty room.
@@ -379,6 +428,31 @@ pub enum TextStyle {
     Heading,
     /// Monospaced: code, paths.
     Mono,
+    /// Small capitals over a block: its title. Ardoise 2.18.
+    Caption,
+}
+
+/// What a badge or a note says by its color.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    /// Neutral: automatic, absent, off.
+    #[default]
+    Quiet,
+    /// Good: installed, found, on.
+    Good,
+    /// To look at: not installed.
+    Warn,
+    /// Set apart: manual.
+    Accent,
+}
+
+/// A pill after the label of an item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Badge {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tone: Tone,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,6 +464,9 @@ pub enum ButtonStyle {
     /// No border: in rows of tools.
     Ghost,
     Danger,
+    /// An important action that ends nothing: a wash of the accent
+    /// (Install). Ardoise 2.18.
+    Accent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,6 +480,12 @@ pub struct Item {
     /// (<https://www.nerdfonts.com/cheat-sheet>) or any symbol.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// A pill at the right of the row. Ardoise 2.18.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<Badge>,
+    /// The row is drawn dimmed (what is off). Ardoise 2.18.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dim: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -651,6 +734,7 @@ pub fn row(children: impl IntoIterator<Item = Node>) -> Node {
     Node::Row {
         children: children.into_iter().collect(),
         spacing: None,
+        top: false,
     }
 }
 
@@ -689,6 +773,7 @@ pub fn input(
         focus: false,
         submit_back: None,
         cancel: None,
+        browse: None,
     }
 }
 
@@ -712,6 +797,51 @@ pub fn footer(start: impl IntoIterator<Item = Node>, end: impl IntoIterator<Item
     Node::Footer {
         start: start.into_iter().collect(),
         end: end.into_iter().collect(),
+    }
+}
+
+/// Its children in a bordered card.
+pub fn card(children: impl IntoIterator<Item = Node>) -> Node {
+    Node::Card {
+        children: children.into_iter().collect(),
+        spacing: None,
+    }
+}
+
+pub fn badge(text: impl Into<String>, tone: Tone) -> Node {
+    Node::Badge {
+        text: text.into(),
+        tone,
+    }
+}
+
+pub fn switch(id: impl Into<String>, checked: bool) -> Node {
+    Node::Switch {
+        id: id.into(),
+        checked,
+        enabled: true,
+    }
+}
+
+pub fn radios(id: impl Into<String>, items: impl IntoIterator<Item = Item>) -> Node {
+    Node::Radios {
+        id: id.into(),
+        items: items.into_iter().collect(),
+        selected: None,
+    }
+}
+
+pub fn notice(text: impl Into<String>, tone: Tone) -> Node {
+    Node::Notice {
+        text: text.into(),
+        tone,
+    }
+}
+
+pub fn help(title: impl Into<String>, text: impl Into<String>) -> Node {
+    Node::Help {
+        title: title.into(),
+        text: text.into(),
     }
 }
 
@@ -758,6 +888,8 @@ pub fn item(id: impl Into<String>, label: impl Into<String>) -> Item {
         label: label.into(),
         detail: None,
         icon: None,
+        badge: None,
+        dim: false,
     }
 }
 
@@ -848,8 +980,27 @@ impl From<Grid> for Node {
 impl Node {
     /// Room between the children of a column or a row.
     pub fn spacing(mut self, value: f32) -> Self {
-        if let Node::Column { spacing, .. } | Node::Row { spacing, .. } = &mut self {
+        if let Node::Column { spacing, .. }
+        | Node::Row { spacing, .. }
+        | Node::Card { spacing, .. } = &mut self
+        {
             *spacing = Some(value);
+        }
+        self
+    }
+
+    /// A switch that only shows a state.
+    pub fn disabled(mut self) -> Self {
+        if let Node::Switch { enabled, .. } = &mut self {
+            *enabled = false;
+        }
+        self
+    }
+
+    /// The children of a row start at the top, not centered.
+    pub fn top(mut self) -> Self {
+        if let Node::Row { top, .. } = &mut self {
+            *top = true;
         }
         self
     }
@@ -927,6 +1078,14 @@ impl Node {
     pub fn with_label(mut self) -> Self {
         if let Node::Button { show_label, .. } = &mut self {
             *show_label = true;
+        }
+        self
+    }
+
+    /// A folder button inside a field: it sends this action.
+    pub fn browse(mut self, action: impl Into<String>) -> Self {
+        if let Node::Input { browse, .. } = &mut self {
+            *browse = Some(action.into());
         }
         self
     }
@@ -1043,6 +1202,7 @@ impl Node {
     pub fn selected(mut self, value: impl Into<String>) -> Self {
         if let Node::List { selected, .. }
         | Node::Tabs { selected, .. }
+        | Node::Radios { selected, .. }
         | Node::Tiles { selected, .. } = &mut self
         {
             *selected = Some(value.into());
@@ -1060,6 +1220,21 @@ impl Node {
 }
 
 impl Item {
+    /// Draws the row dimmed.
+    pub fn dimmed(mut self) -> Self {
+        self.dim = true;
+        self
+    }
+
+    /// A pill at the right of the row.
+    pub fn badge(mut self, text: impl Into<String>, tone: Tone) -> Self {
+        self.badge = Some(Badge {
+            text: text.into(),
+            tone,
+        });
+        self
+    }
+
     pub fn detail(mut self, value: impl Into<String>) -> Self {
         self.detail = Some(value.into());
         self
@@ -1130,6 +1305,35 @@ impl MenuItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nodes_of_a_settings_page_travel_as_they_are_and_old_items_still_read() {
+        let page = column([
+            card([
+                row([
+                    switch("on", true),
+                    text("ESLint"),
+                    badge("found", Tone::Good),
+                ]),
+                notice("Not installed", Tone::Warn),
+                help("Title", "What it does"),
+            ]),
+            radios("mode", [item("auto", "Automatic").detail("By itself")]).selected("auto"),
+            list("lang", [item("py", "Python").badge("Auto", Tone::Quiet)]),
+            text("TOOLS").style(TextStyle::Caption),
+        ]);
+        let json = serde_json::to_string(&page).unwrap();
+        assert_eq!(serde_json::from_str::<Node>(&json).unwrap(), page);
+        // An item written before pills have none.
+        let old: Item = serde_json::from_str(r#"{"id": "a", "label": "A"}"#).unwrap();
+        assert_eq!(old.badge, None);
+        // A switch only showing a state says so.
+        let shown = serde_json::to_string(&switch("x", false).disabled()).unwrap();
+        assert!(shown.contains("\"enabled\":false"), "{shown}");
+        assert!(!serde_json::to_string(&switch("x", false))
+            .unwrap()
+            .contains("enabled"));
+    }
     use serde_json::json;
 
     #[test]

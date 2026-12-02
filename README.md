@@ -18,7 +18,7 @@ protocol is described in [the guide](https://ardoise-editor.github.io/ardoise/pl
 
 ```toml
 [dependencies]
-ardoise-plugin = { git = "https://github.com/ardoise-editor/plugin-sdk", tag = "v0.18.0" }
+ardoise-plugin = { git = "https://github.com/ardoise-editor/plugin-sdk", tag = "v0.19.0" }
 ```
 
 ```rust
@@ -122,6 +122,19 @@ A plugin with `"contributes": {"linter": {"extensions": ["py"]}}` is asked
 them fixed: implement `Plugin::lint` and `Plugin::fix` (types in
 `ardoise_plugin::lint`). A panel with `"location": "settings"` is shown in
 **Preferences › Plugins**, under the plugin.
+
+### Settings that wait for Apply
+
+The Preferences of Ardoise 2.18 keep every change waiting until the user
+presses Apply (or Close). A plugin whose settings panel does the same gets
+`Plugin::settings_mode(host, true)` once after `initialize`; an editor that
+does not send it keeps the old way, so the plugin must then save at each
+change. In that mode the plugin keeps what is changed in memory, tells how many
+changes wait with `host.settings_pending(panel, count)`, saves on
+`Plugin::settings_apply`, goes back to what it saved on
+`Plugin::settings_cancel` (and draws the panel again), and puts the defaults
+in what waits on `Plugin::settings_reset`. Buttons that act at once (an
+install) stay immediate.
 
 [`plugin-template`](https://github.com/ardoise-editor/plugin-template) is a
 repository to start from, with the workflow that publishes the releases the
