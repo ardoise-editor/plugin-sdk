@@ -95,6 +95,11 @@ pub enum Node {
         /// then takes the keyboard back. Ardoise 2.16.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cancel: Option<String>,
+        /// A small folder button inside the field, at its right: it sends
+        /// this action (the plugin then asks for a file with
+        /// [`Host::pick_file`](crate::Host::pick_file)). Ardoise 2.18.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        browse: Option<String>,
     },
     Checkbox {
         id: String,
@@ -478,6 +483,9 @@ pub struct Item {
     /// A pill at the right of the row. Ardoise 2.18.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge: Option<Badge>,
+    /// The row is drawn dimmed (what is off). Ardoise 2.18.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dim: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -765,6 +773,7 @@ pub fn input(
         focus: false,
         submit_back: None,
         cancel: None,
+        browse: None,
     }
 }
 
@@ -880,6 +889,7 @@ pub fn item(id: impl Into<String>, label: impl Into<String>) -> Item {
         detail: None,
         icon: None,
         badge: None,
+        dim: false,
     }
 }
 
@@ -1072,6 +1082,14 @@ impl Node {
         self
     }
 
+    /// A folder button inside a field: it sends this action.
+    pub fn browse(mut self, action: impl Into<String>) -> Self {
+        if let Node::Input { browse, .. } = &mut self {
+            *browse = Some(action.into());
+        }
+        self
+    }
+
     /// The tooltip of a button, in place of its label.
     pub fn tooltip(mut self, value: impl Into<String>) -> Self {
         if let Node::Button { tooltip, .. } = &mut self {
@@ -1202,6 +1220,12 @@ impl Node {
 }
 
 impl Item {
+    /// Draws the row dimmed.
+    pub fn dimmed(mut self) -> Self {
+        self.dim = true;
+        self
+    }
+
     /// A pill at the right of the row.
     pub fn badge(mut self, text: impl Into<String>, tone: Tone) -> Self {
         self.badge = Some(Badge {
