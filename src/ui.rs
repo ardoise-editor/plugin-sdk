@@ -323,6 +323,14 @@ pub enum Node {
         selected: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         menu: Vec<MenuItem>,
+        /// The rows picked together (drawn lit). Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        marked: Vec<String>,
+        /// The rows can be picked with Ctrl and Shift and dragged: a click
+        /// then sends `{"item", "ctrl", "shift"}`, a row dropped on another
+        /// `{"kind": "move", "item", "to"}`. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "is_default")]
+        reorder: bool,
     },
     /// Two parts side by side (or one above the other, `vertical`), the
     /// first taking `ratio` of the room (0.1 to 0.9). Ardoise 2.20.
@@ -1113,6 +1121,8 @@ pub fn commits(id: impl Into<String>, rows: impl IntoIterator<Item = CommitRow>)
         rows: rows.into_iter().collect(),
         selected: None,
         menu: Vec::new(),
+        marked: Vec::new(),
+        reorder: false,
     }
 }
 
@@ -1294,6 +1304,19 @@ impl Node {
     pub fn resizable(mut self, value: impl Into<String>) -> Self {
         if let Node::Split { id, .. } = &mut self {
             *id = Some(value.into());
+        }
+        self
+    }
+
+    /// The rows of a history picked together, and whether they can be
+    /// picked with Ctrl and Shift and dragged (see [`Node::Commits`]).
+    pub fn reorderable(mut self, picked: impl IntoIterator<Item = String>) -> Self {
+        if let Node::Commits {
+            marked, reorder, ..
+        } = &mut self
+        {
+            *marked = picked.into_iter().collect();
+            *reorder = true;
         }
         self
     }
