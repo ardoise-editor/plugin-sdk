@@ -333,6 +333,10 @@ pub enum Node {
         vertical: bool,
         #[serde(default = "half")]
         ratio: f32,
+        /// With an id, the line between the parts can be dragged: the editor
+        /// keeps the share chosen for it. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
 }
 
@@ -1119,6 +1123,7 @@ pub fn split(first: Node, second: Node, ratio: f32) -> Node {
         second: Box::new(second),
         vertical: false,
         ratio,
+        id: None,
     }
 }
 
@@ -1129,6 +1134,7 @@ pub fn split_vertical(first: Node, second: Node, ratio: f32) -> Node {
         second: Box::new(second),
         vertical: true,
         ratio,
+        id: None,
     }
 }
 
@@ -1279,6 +1285,15 @@ impl Node {
                 text: text.into(),
                 tone,
             });
+        }
+        self
+    }
+
+    /// A split whose line can be dragged; the editor keeps the share chosen
+    /// under this id.
+    pub fn resizable(mut self, value: impl Into<String>) -> Self {
+        if let Node::Split { id, .. } = &mut self {
+            *id = Some(value.into());
         }
         self
     }
