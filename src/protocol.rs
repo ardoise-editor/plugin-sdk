@@ -360,6 +360,7 @@ impl UiEvent {
         let item = value.get("item")?.as_str()?;
         let kind = match value.get("kind")?.as_str()? {
             "toggle" => TreeAction::Toggle,
+            "check" => TreeAction::Check,
             _ => TreeAction::Click,
         };
         Some((item, kind))
@@ -380,6 +381,8 @@ impl UiEvent {
 pub enum TreeAction {
     Click,
     Toggle,
+    /// Its box (see [`crate::ui::TreeItem::check`]). Ardoise 2.20.
+    Check,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

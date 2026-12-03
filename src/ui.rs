@@ -41,6 +41,9 @@ pub enum Node {
         text: String,
         #[serde(default, skip_serializing_if = "is_default")]
         style: TextStyle,
+        /// A picto before it, in the accent (a Lucide name). Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     /// Sends `ui/event` with its `action` when pressed.
     Button {
@@ -68,6 +71,17 @@ pub enum Node {
         /// picto and its text, not a square).
         #[serde(default, skip_serializing_if = "is_default")]
         show_label: bool,
+        /// A small count on its corner (`↑65`). Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        badge: Option<Badge>,
+        /// Drawn lit: the view or the mode that is on. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "is_default")]
+        active: bool,
+        /// A menu: with an empty `action`, the button opens it; otherwise a
+        /// small arrow beside it does (a split button). Each item picked
+        /// sends its own action. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        menu: Vec<MenuItem>,
     },
     /// A line of text. Each change sends `ui/event` with the `id` and the
     /// text; Enter sends `submit` (if set) with the text.
@@ -100,6 +114,10 @@ pub enum Node {
         /// [`Host::pick_file`](crate::Host::pick_file)). Ardoise 2.18.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         browse: Option<String>,
+        /// A picto inside the field, at its left (a Lucide name: `search`).
+        /// Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     Checkbox {
         id: String,
@@ -118,6 +136,9 @@ pub enum Node {
         /// are installed (the plugin can't know them). Ardoise 2.16.
         #[serde(default, skip_serializing_if = "is_default")]
         monospace_fonts: bool,
+        /// Its width in pixels; else as wide as its longest option.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<f32>,
     },
     /// Rows to click; a click sends the `id` of the list and of the row.
     List {
@@ -162,6 +183,11 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spacing: Option<f32>,
     },
+    /// Children side by side in one frame: buttons that go together (the
+    /// views of a panel). Ardoise 2.20.
+    Group { children: Vec<Node> },
+    /// A short upright line between parts of a row. Ardoise 2.20.
+    Divider,
     /// A small pill that tells a state (`installed`, `not installed`).
     /// Ardoise 2.18.
     Badge {
@@ -275,6 +301,73 @@ pub enum Node {
         patch: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rollback: Option<String>,
+        /// What the diff is of: it decides the buttons of its blocks (stage
+        /// or unstage them, with `stage`). Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "is_default")]
+        mode: crate::protocol::DiffMode,
+        /// The arrows of a block stage it (or unstage it, for a diff of the
+        /// index): this action, with the index of the block. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
+        /// The file shown among those of the plugin's list, as (index from
+        /// 0, count): its arrows send `navigate` with `"prev"` or `"next"`.
+        /// Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<(usize, usize)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        navigate: Option<String>,
+        /// Changes of blanks left out, and lines of context: with `options`,
+        /// their buttons send it with `{"ignore_blanks", "context"}`; the
+        /// plugin sends the diff again. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "is_default")]
+        ignore_blanks: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<String>,
+        /// What the diff is of, a pill on its line of arrows ("Unstaged",
+        /// "Commit a3f9c21"). Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        badge: Option<Badge>,
+        /// The file its right side is, as it is on the disk now: the editor
+        /// shows the problems its linters find there. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<std::path::PathBuf>,
+    },
+    /// A history of commits, with the graph of their branches drawn in
+    /// colored lanes, their branches and tags as pills, the author, the date
+    /// and the hash in columns. A click on a row sends the `id` of the list
+    /// and of the row; its `menu` (a right click) sends each item's action
+    /// with `{"item": id}`. Ardoise 2.20.
+    Commits {
+        id: String,
+        rows: Vec<CommitRow>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        menu: Vec<MenuItem>,
+        /// The rows picked together (drawn lit). Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        marked: Vec<String>,
+        /// The rows can be picked with Ctrl and Shift and dragged: a click
+        /// then sends `{"item", "ctrl", "shift"}`, a row dropped on another
+        /// `{"kind": "move", "item", "to"}`. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "is_default")]
+        reorder: bool,
+    },
+    /// Two parts side by side (or one above the other, `vertical`), the
+    /// first taking `ratio` of the room (0.1 to 0.9). Ardoise 2.20.
+    Split {
+        first: Box<Node>,
+        second: Box<Node>,
+        #[serde(default, skip_serializing_if = "is_default")]
+        vertical: bool,
+        #[serde(default = "half")]
+        ratio: f32,
+        /// With an id, the line between the parts can be dragged: the editor
+        /// keeps the share chosen for it. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
 }
 
@@ -372,6 +465,15 @@ pub struct MenuItem {
     /// editor names keys), shown beside the label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// A picto before the label (a Lucide name). Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// What cannot be undone: drawn in red. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub danger: bool,
+    /// Not an item: a line between two groups. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub separator: bool,
 }
 
 /// What a grid sends back, as the `value` of its `ui/event`.
@@ -456,6 +558,8 @@ pub enum Tone {
     Warn,
     /// Set apart: manual.
     Accent,
+    /// Blue: what comes in (commits to pull, a remote). Ardoise 2.20.
+    Info,
 }
 
 /// A pill after the label of an item.
@@ -497,6 +601,66 @@ pub struct Item {
     /// The row is drawn dimmed (what is off). Ardoise 2.18.
     #[serde(default, skip_serializing_if = "is_default")]
     pub dim: bool,
+    /// Its context menu (a right click): an item picked sends its action
+    /// with `{"item": id}`. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<MenuItem>,
+    /// A second line, small and grey, under the label. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// A row of a [`Node::Commits`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitRow {
+    pub id: String,
+    pub subject: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// As shown (`2 h ago`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    /// The short hash.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hash: String,
+    /// Its branches and tags: a local branch in the accent, a remote one
+    /// quiet, a tag to look at.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<Badge>,
+    #[serde(default)]
+    pub graph: GraphCell,
+    /// Drawn dimmed: not in the branch shown.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dim: bool,
+    /// Its own context menu, in place of the list's (a commit with a tag
+    /// offers to delete it). Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<MenuItem>,
+}
+
+/// What the graph draws on a row: the dot in `lane`, lines from the top of
+/// the row to it and from it to the bottom, lanes that cross the row; each
+/// as (lane, color), the colors cycling through eight.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphCell {
+    pub lane: u16,
+    pub color: u16,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub through: Vec<(u16, u16)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_above: Vec<(u16, u16)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_below: Vec<(u16, u16)>,
+}
+
+/// The box of a row of a tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Check {
+    On,
+    Off,
+    /// Some of what is under it, not all.
+    Mixed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,6 +682,25 @@ pub struct TreeItem {
     /// `action` and `{"item": id}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<MenuItem>,
+    /// A box before the label: a click on it sends `{"item", "kind":
+    /// "check"}`. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
+    /// A letter at the right of the row (`M`, `A`, `D`…), in its tone.
+    /// Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Badge>,
+    /// Drawn lit: the row picked. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub selected: bool,
+    /// The label in bold (a heading row). Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub strong: bool,
+    /// Small buttons at the right of the row, each its picto with its label
+    /// as a tooltip: a click sends its action with `{"item": id}`.
+    /// Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<MenuItem>,
 }
 
 /// A place in an editor: a line and a column, in characters, from 0.
@@ -730,6 +913,10 @@ fn yes() -> bool {
     true
 }
 
+fn half() -> f32 {
+    0.5
+}
+
 // ─── Builders ─────────────────────────────────────────────────────────────
 
 pub fn column(children: impl IntoIterator<Item = Node>) -> Node {
@@ -753,6 +940,7 @@ pub fn text(text: impl Into<String>) -> Node {
     Node::Text {
         text: text.into(),
         style: TextStyle::Normal,
+        icon: None,
     }
 }
 
@@ -766,6 +954,9 @@ pub fn button(label: impl Into<String>, action: impl Into<String>) -> Node {
         icon: None,
         tooltip: None,
         show_label: false,
+        badge: None,
+        active: false,
+        menu: Vec::new(),
     }
 }
 
@@ -785,6 +976,7 @@ pub fn input(
         submit_back: None,
         cancel: None,
         browse: None,
+        icon: None,
     }
 }
 
@@ -816,6 +1008,18 @@ pub fn card(children: impl IntoIterator<Item = Node>) -> Node {
     Node::Card {
         children: children.into_iter().collect(),
         spacing: None,
+    }
+}
+
+/// A short upright line between parts of a row (see [`Node::Divider`]).
+pub fn divider() -> Node {
+    Node::Divider
+}
+
+/// Children side by side in one frame (see [`Node::Group`]).
+pub fn group(children: impl IntoIterator<Item = Node>) -> Node {
+    Node::Group {
+        children: children.into_iter().collect(),
     }
 }
 
@@ -875,6 +1079,7 @@ pub fn select(
         selected,
         placeholder: String::new(),
         monospace_fonts: false,
+        width: None,
     }
 }
 
@@ -901,6 +1106,8 @@ pub fn item(id: impl Into<String>, label: impl Into<String>) -> Item {
         icon: None,
         badge: None,
         dim: false,
+        menu: Vec::new(),
+        note: None,
     }
 }
 
@@ -914,6 +1121,11 @@ pub fn tree_item(id: impl Into<String>, label: impl Into<String>) -> TreeItem {
         expandable: false,
         expanded: false,
         menu: Vec::new(),
+        check: None,
+        status: None,
+        selected: false,
+        strong: false,
+        tools: Vec::new(),
     }
 }
 
@@ -959,6 +1171,49 @@ pub fn diff(id: impl Into<String>, patch: impl Into<String>) -> Node {
         id: id.into(),
         patch: patch.into(),
         rollback: None,
+        mode: crate::protocol::DiffMode::Plain,
+        stage: None,
+        files: None,
+        navigate: None,
+        ignore_blanks: false,
+        context: None,
+        options: None,
+        badge: None,
+        file: None,
+    }
+}
+
+/// A history of commits with its graph (see [`Node::Commits`]).
+pub fn commits(id: impl Into<String>, rows: impl IntoIterator<Item = CommitRow>) -> Node {
+    Node::Commits {
+        id: id.into(),
+        rows: rows.into_iter().collect(),
+        selected: None,
+        menu: Vec::new(),
+        marked: Vec::new(),
+        reorder: false,
+    }
+}
+
+/// Two parts side by side, the first taking `ratio` of the width.
+pub fn split(first: Node, second: Node, ratio: f32) -> Node {
+    Node::Split {
+        first: Box::new(first),
+        second: Box::new(second),
+        vertical: false,
+        ratio,
+        id: None,
+    }
+}
+
+/// Two parts one above the other, the first taking `ratio` of the height.
+pub fn split_vertical(first: Node, second: Node, ratio: f32) -> Node {
+    Node::Split {
+        first: Box::new(first),
+        second: Box::new(second),
+        vertical: true,
+        ratio,
+        id: None,
     }
 }
 
@@ -1087,8 +1342,11 @@ impl Node {
 
     /// A picto for a button (see [`Node::Button`]): its label becomes the
     /// tooltip and the accessible name.
+    /// The picto of a button, a text (before it) or a field (inside it).
     pub fn icon(mut self, value: impl Into<String>) -> Self {
-        if let Node::Button { icon, .. } = &mut self {
+        if let Node::Button { icon, .. } | Node::Text { icon, .. } | Node::Input { icon, .. } =
+            &mut self
+        {
             *icon = Some(value.into());
         }
         self
@@ -1098,6 +1356,120 @@ impl Node {
     pub fn with_label(mut self) -> Self {
         if let Node::Button { show_label, .. } = &mut self {
             *show_label = true;
+        }
+        self
+    }
+
+    /// A small count on the corner of a button.
+    pub fn count(mut self, text: impl Into<String>, tone: Tone) -> Self {
+        if let Node::Button { badge, .. } = &mut self {
+            *badge = Some(Badge {
+                text: text.into(),
+                tone,
+            });
+        }
+        self
+    }
+
+    /// A split whose line can be dragged; the editor keeps the share chosen
+    /// under this id.
+    pub fn resizable(mut self, value: impl Into<String>) -> Self {
+        if let Node::Split { id, .. } = &mut self {
+            *id = Some(value.into());
+        }
+        self
+    }
+
+    /// The rows of a history picked together, and whether they can be
+    /// picked with Ctrl and Shift and dragged (see [`Node::Commits`]).
+    pub fn reorderable(mut self, picked: impl IntoIterator<Item = String>) -> Self {
+        if let Node::Commits {
+            marked, reorder, ..
+        } = &mut self
+        {
+            *marked = picked.into_iter().collect();
+            *reorder = true;
+        }
+        self
+    }
+
+    /// The menu of the rows of a history (see [`Node::Commits`]).
+    pub fn row_menu(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        if let Node::Commits { menu, .. } = &mut self {
+            *menu = items.into_iter().collect();
+        }
+        self
+    }
+
+    /// A button drawn lit.
+    pub fn active(mut self, value: bool) -> Self {
+        if let Node::Button { active, .. } = &mut self {
+            *active = value;
+        }
+        self
+    }
+
+    /// The menu of a button (see [`Node::Button`]).
+    pub fn dropdown(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        if let Node::Button { menu, .. } = &mut self {
+            *menu = items.into_iter().collect();
+        }
+        self
+    }
+
+    /// What a diff is of, and the action its stage arrows send.
+    pub fn diff_mode(mut self, value: crate::protocol::DiffMode, action: Option<String>) -> Self {
+        if let Node::Diff { mode, stage, .. } = &mut self {
+            *mode = value;
+            *stage = action;
+        }
+        self
+    }
+
+    /// The pill of a diff that says what it is of.
+    pub fn diff_badge(mut self, label: impl Into<String>, tone: Tone) -> Self {
+        if let Node::Diff { badge, .. } = &mut self {
+            *badge = Some(Badge {
+                text: label.into(),
+                tone,
+            });
+        }
+        self
+    }
+
+    /// The file the right side of a diff is, as on the disk now: its
+    /// problems are shown on it.
+    pub fn diff_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        if let Node::Diff { file, .. } = &mut self {
+            *file = Some(path.into());
+        }
+        self
+    }
+
+    /// The file a diff shows among `count`, and the action of its arrows.
+    pub fn diff_files(mut self, at: usize, count: usize, action: impl Into<String>) -> Self {
+        if let Node::Diff {
+            files, navigate, ..
+        } = &mut self
+        {
+            *files = Some((at, count));
+            *navigate = Some(action.into());
+        }
+        self
+    }
+
+    /// The reading options of a diff, and the action that changes them.
+    pub fn diff_options(mut self, blanks: bool, lines: u32, action: impl Into<String>) -> Self {
+        if let Node::Diff {
+            ignore_blanks,
+            context,
+            options,
+            ..
+        } = &mut self
+        {
+            *ignore_blanks = blanks;
+            *context = Some(lines);
+            *options = Some(action.into());
         }
         self
     }
@@ -1231,6 +1603,7 @@ impl Node {
         if let Node::List { selected, .. }
         | Node::Tabs { selected, .. }
         | Node::Radios { selected, .. }
+        | Node::Commits { selected, .. }
         | Node::Tiles { selected, .. } = &mut self
         {
             *selected = Some(value.into());
@@ -1238,9 +1611,11 @@ impl Node {
         self
     }
 
-    /// The width of a field or of a column, in pixels.
+    /// The width of a field, a choice or a column, in pixels.
     pub fn width(mut self, value: f32) -> Self {
-        if let Node::Input { width, .. } | Node::Column { width, .. } = &mut self {
+        if let Node::Input { width, .. } | Node::Select { width, .. } | Node::Column { width, .. } =
+            &mut self
+        {
             *width = Some(value);
         }
         self
@@ -1270,6 +1645,18 @@ impl Item {
 
     pub fn icon(mut self, value: impl Into<String>) -> Self {
         self.icon = Some(value.into());
+        self
+    }
+
+    /// Its context menu.
+    pub fn menu(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        self.menu = items.into_iter().collect();
+        self
+    }
+
+    /// A second line under the label.
+    pub fn note(mut self, value: impl Into<String>) -> Self {
+        self.note = Some(value.into());
         self
     }
 }
@@ -1306,6 +1693,38 @@ impl TreeItem {
         self.menu = items.into_iter().collect();
         self
     }
+
+    /// A box before the label.
+    pub fn check(mut self, value: Check) -> Self {
+        self.check = Some(value);
+        self
+    }
+
+    /// A letter at the right of the row.
+    pub fn status(mut self, text: impl Into<String>, tone: Tone) -> Self {
+        self.status = Some(Badge {
+            text: text.into(),
+            tone,
+        });
+        self
+    }
+
+    /// The label in bold.
+    pub fn strong(mut self) -> Self {
+        self.strong = true;
+        self
+    }
+
+    /// Small buttons at the right of the row.
+    pub fn tools(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        self.tools = items.into_iter().collect();
+        self
+    }
+
+    pub fn selected(mut self, value: bool) -> Self {
+        self.selected = value;
+        self
+    }
 }
 
 impl MenuItem {
@@ -1315,7 +1734,30 @@ impl MenuItem {
             action: action.into(),
             enabled: true,
             key: None,
+            icon: None,
+            danger: false,
+            separator: false,
         }
+    }
+
+    /// A line between two groups of a menu.
+    pub fn separator() -> Self {
+        MenuItem {
+            separator: true,
+            ..MenuItem::new("", "")
+        }
+    }
+
+    /// A picto before the label.
+    pub fn icon(mut self, value: impl Into<String>) -> Self {
+        self.icon = Some(value.into());
+        self
+    }
+
+    /// Drawn in red: what cannot be undone.
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
     }
 
     pub fn enabled(mut self, value: bool) -> Self {
@@ -1466,12 +1908,7 @@ mod grid_tests {
                 state: RowState::Edited,
             }],
         );
-        g.menu.push(MenuItem {
-            label: "Copy".into(),
-            action: "copy".into(),
-            enabled: true,
-            key: Some("F4".into()),
-        });
+        g.menu.push(MenuItem::new("Copy", "copy").key("F4"));
         let node: Node = g.into();
         let node = node.height(200.0);
         let json = serde_json::to_value(&node).unwrap();
@@ -1524,8 +1961,19 @@ mod grid_tests {
         assert_eq!(json["show_label"], true);
         assert_eq!(serde_json::from_value::<Node>(json).unwrap(), labelled);
         assert!(plain.get("show_label").is_none());
-        // Only a button takes them.
-        assert_eq!(text("x").icon("plus"), text("x"));
+        // A button, a text and a field take a picto; a column does not.
+        assert_eq!(column([]).icon("plus"), column([]));
+        // A choice takes a width as a field does.
+        let picked = select("s", ["a"], None).width(120.0);
+        assert!(serde_json::to_string(&picked)
+            .unwrap()
+            .contains("\"width\":120.0"));
+        let titled = serde_json::to_value(text("main").icon("git-branch")).unwrap();
+        assert_eq!(titled["icon"], "git-branch");
+        assert!(serde_json::to_value(text("x"))
+            .unwrap()
+            .get("icon")
+            .is_none());
     }
 
     #[test]
@@ -1668,5 +2116,85 @@ mod grid_tests {
         assert!(!serde_json::to_string(&diff("d", ""))
             .unwrap()
             .contains("rollback"));
+    }
+
+    #[test]
+    fn the_nodes_of_the_git_panel_travel_and_old_ones_still_read() {
+        use crate::protocol::DiffMode;
+        let page = column([
+            button("Push", "push")
+                .icon("upload")
+                .count("↑65", Tone::Accent)
+                .active(true)
+                .dropdown([MenuItem::new("Force with lease", "push_force")]),
+            split(
+                tree(
+                    "files",
+                    [tree_item("a", "a.rs")
+                        .check(Check::Mixed)
+                        .status("M", Tone::Warn)
+                        .selected(true)],
+                ),
+                diff("d", "")
+                    .diff_mode(DiffMode::Unstaged, Some("stage".into()))
+                    .diff_files(1, 26, "file")
+                    .diff_options(true, 3, "opts"),
+                0.3,
+            ),
+            list(
+                "log",
+                [item("c1", "fix").menu([MenuItem::new("Copy", "copy")])],
+            ),
+        ]);
+        let json = serde_json::to_string(&page).unwrap();
+        let back: Node = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, page);
+        for word in [
+            "\"mixed\"",
+            "\"unstaged\"",
+            "\"ratio\":0.3",
+            "\"active\":true",
+        ] {
+            assert!(json.contains(word), "{word} in {json}");
+        }
+        // What an older plugin sends still reads, with the new fields empty.
+        let old: Node = serde_json::from_str(
+            r#"{"type":"split","first":{"type":"separator"},"second":{"type":"separator"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(old, Node::Split { ratio, .. } if ratio == 0.5));
+        let old: Node =
+            serde_json::from_str(r#"{"type":"button","label":"Go","action":"go"}"#).unwrap();
+        assert!(matches!(old, Node::Button { active: false, ref menu, .. } if menu.is_empty()));
+    }
+
+    #[test]
+    fn a_history_travels_with_its_graph() {
+        let node = commits(
+            "log",
+            [CommitRow {
+                id: "a1".into(),
+                subject: "fix".into(),
+                refs: vec![Badge {
+                    text: "main".into(),
+                    tone: Tone::Accent,
+                }],
+                graph: GraphCell {
+                    lane: 1,
+                    color: 2,
+                    through: vec![(0, 0)],
+                    from_above: vec![(1, 2)],
+                    to_below: vec![(1, 2), (2, 3)],
+                },
+                ..CommitRow::default()
+            }],
+        )
+        .selected("a1")
+        .row_menu([MenuItem::new("Copy the hash", "log:copy")]);
+        let json = serde_json::to_string(&node).unwrap();
+        assert!(
+            json.contains("\"type\":\"commits\"") && json.contains("\"to_below\":[[1,2],[2,3]]")
+        );
+        assert_eq!(serde_json::from_str::<Node>(&json).unwrap(), node);
     }
 }
