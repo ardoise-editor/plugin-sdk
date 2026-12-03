@@ -1945,7 +1945,10 @@ mod grid_tests {
         assert_eq!(column([]).icon("plus"), column([]));
         let titled = serde_json::to_value(text("main").icon("git-branch")).unwrap();
         assert_eq!(titled["icon"], "git-branch");
-        assert!(serde_json::to_value(text("x")).unwrap().get("icon").is_none());
+        assert!(serde_json::to_value(text("x"))
+            .unwrap()
+            .get("icon")
+            .is_none());
     }
 
     #[test]
