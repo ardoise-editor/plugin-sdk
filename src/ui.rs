@@ -311,6 +311,19 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         options: Option<String>,
     },
+    /// A history of commits, with the graph of their branches drawn in
+    /// colored lanes, their branches and tags as pills, the author, the date
+    /// and the hash in columns. A click on a row sends the `id` of the list
+    /// and of the row; its `menu` (a right click) sends each item's action
+    /// with `{"item": id}`. Ardoise 2.20.
+    Commits {
+        id: String,
+        rows: Vec<CommitRow>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        menu: Vec<MenuItem>,
+    },
     /// Two parts side by side (or one above the other, `vertical`), the
     /// first taking `ratio` of the room (0.1 to 0.9). Ardoise 2.20.
     Split {
@@ -546,6 +559,45 @@ pub struct Item {
     /// with `{"item": id}`. Ardoise 2.20.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<MenuItem>,
+}
+
+/// A row of a [`Node::Commits`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitRow {
+    pub id: String,
+    pub subject: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// As shown (`2 h ago`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    /// The short hash.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hash: String,
+    /// Its branches and tags: a local branch in the accent, a remote one
+    /// quiet, a tag to look at.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<Badge>,
+    #[serde(default)]
+    pub graph: GraphCell,
+    /// Drawn dimmed: not in the branch shown.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dim: bool,
+}
+
+/// What the graph draws on a row: the dot in `lane`, lines from the top of
+/// the row to it and from it to the bottom, lanes that cross the row; each
+/// as (lane, color), the colors cycling through eight.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphCell {
+    pub lane: u16,
+    pub color: u16,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub through: Vec<(u16, u16)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_above: Vec<(u16, u16)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_below: Vec<(u16, u16)>,
 }
 
 /// The box of a row of a tree.
@@ -1050,6 +1102,16 @@ pub fn diff(id: impl Into<String>, patch: impl Into<String>) -> Node {
     }
 }
 
+/// A history of commits with its graph (see [`Node::Commits`]).
+pub fn commits(id: impl Into<String>, rows: impl IntoIterator<Item = CommitRow>) -> Node {
+    Node::Commits {
+        id: id.into(),
+        rows: rows.into_iter().collect(),
+        selected: None,
+        menu: Vec::new(),
+    }
+}
+
 /// Two parts side by side, the first taking `ratio` of the width.
 pub fn split(first: Node, second: Node, ratio: f32) -> Node {
     Node::Split {
@@ -1217,6 +1279,14 @@ impl Node {
                 text: text.into(),
                 tone,
             });
+        }
+        self
+    }
+
+    /// The menu of the rows of a history (see [`Node::Commits`]).
+    pub fn row_menu(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        if let Node::Commits { menu, .. } = &mut self {
+            *menu = items.into_iter().collect();
         }
         self
     }
@@ -1403,6 +1473,7 @@ impl Node {
         if let Node::List { selected, .. }
         | Node::Tabs { selected, .. }
         | Node::Radios { selected, .. }
+        | Node::Commits { selected, .. }
         | Node::Tiles { selected, .. } = &mut self
         {
             *selected = Some(value.into());
@@ -1916,5 +1987,35 @@ mod grid_tests {
         let old: Node =
             serde_json::from_str(r#"{"type":"button","label":"Go","action":"go"}"#).unwrap();
         assert!(matches!(old, Node::Button { active: false, ref menu, .. } if menu.is_empty()));
+    }
+
+    #[test]
+    fn a_history_travels_with_its_graph() {
+        let node = commits(
+            "log",
+            [CommitRow {
+                id: "a1".into(),
+                subject: "fix".into(),
+                refs: vec![Badge {
+                    text: "main".into(),
+                    tone: Tone::Accent,
+                }],
+                graph: GraphCell {
+                    lane: 1,
+                    color: 2,
+                    through: vec![(0, 0)],
+                    from_above: vec![(1, 2)],
+                    to_below: vec![(1, 2), (2, 3)],
+                },
+                ..CommitRow::default()
+            }],
+        )
+        .selected("a1")
+        .row_menu([MenuItem::new("Copy the hash", "log:copy")]);
+        let json = serde_json::to_string(&node).unwrap();
+        assert!(
+            json.contains("\"type\":\"commits\"") && json.contains("\"to_below\":[[1,2],[2,3]]")
+        );
+        assert_eq!(serde_json::from_str::<Node>(&json).unwrap(), node);
     }
 }
