@@ -136,6 +136,9 @@ pub enum Node {
         /// are installed (the plugin can't know them). Ardoise 2.16.
         #[serde(default, skip_serializing_if = "is_default")]
         monospace_fonts: bool,
+        /// Its width in pixels; else as wide as its longest option.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<f32>,
     },
     /// Rows to click; a click sends the `id` of the list and of the row.
     List {
@@ -1072,6 +1075,7 @@ pub fn select(
         selected,
         placeholder: String::new(),
         monospace_fonts: false,
+        width: None,
     }
 }
 
@@ -1593,9 +1597,11 @@ impl Node {
         self
     }
 
-    /// The width of a field or of a column, in pixels.
+    /// The width of a field, a choice or a column, in pixels.
     pub fn width(mut self, value: f32) -> Self {
-        if let Node::Input { width, .. } | Node::Column { width, .. } = &mut self {
+        if let Node::Input { width, .. } | Node::Select { width, .. } | Node::Column { width, .. } =
+            &mut self
+        {
             *width = Some(value);
         }
         self
@@ -1943,6 +1949,11 @@ mod grid_tests {
         assert!(plain.get("show_label").is_none());
         // A button, a text and a field take a picto; a column does not.
         assert_eq!(column([]).icon("plus"), column([]));
+        // A choice takes a width as a field does.
+        let picked = select("s", ["a"], None).width(120.0);
+        assert!(serde_json::to_string(&picked)
+            .unwrap()
+            .contains("\"width\":120.0"));
         let titled = serde_json::to_value(text("main").icon("git-branch")).unwrap();
         assert_eq!(titled["icon"], "git-branch");
         assert!(serde_json::to_value(text("x"))
