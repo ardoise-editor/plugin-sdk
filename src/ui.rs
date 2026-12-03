@@ -442,6 +442,15 @@ pub struct MenuItem {
     /// editor names keys), shown beside the label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// A picto before the label (a Lucide name). Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// What cannot be undone: drawn in red. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub danger: bool,
+    /// Not an item: a line between two groups. Ardoise 2.20.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub separator: bool,
 }
 
 /// What a grid sends back, as the `value` of its `ui/event`.
@@ -1622,7 +1631,30 @@ impl MenuItem {
             action: action.into(),
             enabled: true,
             key: None,
+            icon: None,
+            danger: false,
+            separator: false,
         }
+    }
+
+    /// A line between two groups of a menu.
+    pub fn separator() -> Self {
+        MenuItem {
+            separator: true,
+            ..MenuItem::new("", "")
+        }
+    }
+
+    /// A picto before the label.
+    pub fn icon(mut self, value: impl Into<String>) -> Self {
+        self.icon = Some(value.into());
+        self
+    }
+
+    /// Drawn in red: what cannot be undone.
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
     }
 
     pub fn enabled(mut self, value: bool) -> Self {
@@ -1773,12 +1805,7 @@ mod grid_tests {
                 state: RowState::Edited,
             }],
         );
-        g.menu.push(MenuItem {
-            label: "Copy".into(),
-            action: "copy".into(),
-            enabled: true,
-            key: Some("F4".into()),
-        });
+        g.menu.push(MenuItem::new("Copy", "copy").key("F4"));
         let node: Node = g.into();
         let node = node.height(200.0);
         let json = serde_json::to_value(&node).unwrap();
