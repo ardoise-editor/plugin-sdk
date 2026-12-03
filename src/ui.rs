@@ -329,6 +329,10 @@ pub enum Node {
         /// "Commit a3f9c21"). Ardoise 2.20.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         badge: Option<Badge>,
+        /// The file its right side is, as it is on the disk now: the editor
+        /// shows the problems its linters find there. Ardoise 2.20.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<std::path::PathBuf>,
     },
     /// A history of commits, with the graph of their branches drawn in
     /// colored lanes, their branches and tags as pills, the author, the date
@@ -1175,6 +1179,7 @@ pub fn diff(id: impl Into<String>, patch: impl Into<String>) -> Node {
         context: None,
         options: None,
         badge: None,
+        file: None,
     }
 }
 
@@ -1428,6 +1433,15 @@ impl Node {
                 text: label.into(),
                 tone,
             });
+        }
+        self
+    }
+
+    /// The file the right side of a diff is, as on the disk now: its
+    /// problems are shown on it.
+    pub fn diff_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        if let Node::Diff { file, .. } = &mut self {
+            *file = Some(path.into());
         }
         self
     }
