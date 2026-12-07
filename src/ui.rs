@@ -333,6 +333,20 @@ pub enum Node {
         /// shows the problems its linters find there. Ardoise 2.20.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<std::path::PathBuf>,
+        /// What is said of its lines: a mark on their numbers, which says it
+        /// when pointed at. Ardoise 2.21.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<DiffNote>,
+        /// A click on the number of a line sends this action with
+        /// `{"old", "new", "side"}`: its numbers in the two files (`null` when
+        /// it is in one only) and the side clicked (`"old"` or `"new"`).
+        /// Ardoise 2.21.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comment: Option<String>,
+        /// The line looked at: its number is lit, and it is scrolled into
+        /// view when it is another one. Ardoise 2.21.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<DiffLine>,
     },
     /// A history of commits, with the graph of their branches drawn in
     /// colored lanes, their branches and tags as pills, the author, the date
@@ -452,6 +466,26 @@ pub struct GridEditing {
     pub row: usize,
     pub col: usize,
     pub value: String,
+}
+
+/// A line of a diff, by its number in the new file or (`old`) in the old one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffLine {
+    pub line: u32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub old: bool,
+}
+
+/// What is said of a line of a diff (see [`Node::Diff`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffNote {
+    /// Its number, in the new file or (`old`) in the old one.
+    pub line: u32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub old: bool,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tone: Tone,
 }
 
 /// An item of a context menu.
@@ -1180,6 +1214,9 @@ pub fn diff(id: impl Into<String>, patch: impl Into<String>) -> Node {
         options: None,
         badge: None,
         file: None,
+        notes: Vec::new(),
+        comment: None,
+        line: None,
     }
 }
 
@@ -1442,6 +1479,28 @@ impl Node {
     pub fn diff_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         if let Node::Diff { file, .. } = &mut self {
             *file = Some(path.into());
+        }
+        self
+    }
+
+    /// What is said of the lines of a diff, and the action a click on the
+    /// number of a line sends.
+    pub fn diff_notes(
+        mut self,
+        said: impl IntoIterator<Item = DiffNote>,
+        action: impl Into<String>,
+    ) -> Self {
+        if let Node::Diff { notes, comment, .. } = &mut self {
+            *notes = said.into_iter().collect();
+            *comment = Some(action.into());
+        }
+        self
+    }
+
+    /// The line of a diff looked at.
+    pub fn diff_line(mut self, value: Option<DiffLine>) -> Self {
+        if let Node::Diff { line, .. } = &mut self {
+            *line = value;
         }
         self
     }
@@ -2116,6 +2175,27 @@ mod grid_tests {
         assert!(!serde_json::to_string(&diff("d", ""))
             .unwrap()
             .contains("rollback"));
+    }
+
+    #[test]
+    fn what_is_said_of_the_lines_of_a_diff_travels() {
+        let note = DiffNote {
+            line: 3,
+            old: true,
+            text: "ada: why?".into(),
+            tone: Tone::Info,
+        };
+        let node = diff("d", "")
+            .diff_notes([note.clone()], "say")
+            .diff_line(Some(DiffLine { line: 3, old: true }));
+        let json = serde_json::to_value(&node).unwrap();
+        assert_eq!(json["comment"], "say");
+        assert_eq!(json["notes"][0]["line"], 3);
+        assert_eq!(json["line"]["old"], true);
+        assert_eq!(serde_json::from_value::<Node>(json).unwrap(), node);
+        // A diff nothing is said of is sent as before.
+        let plain = serde_json::to_string(&diff("d", "")).unwrap();
+        assert!(!plain.contains("notes") && !plain.contains("comment"));
     }
 
     #[test]

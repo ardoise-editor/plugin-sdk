@@ -237,6 +237,9 @@ pub mod methods {
     /// Notification, [`CopyParams`](super::CopyParams): puts a text on the
     /// clipboard.
     pub const COPY: &str = "window/copy";
+    /// Notification, [`OpenUrlParams`](super::OpenUrlParams): opens a web
+    /// page (`https` or `http`) in the browser. Ardoise 2.21.
+    pub const OPEN_URL: &str = "window/openUrl";
     /// Request, [`DiffParams`](super::DiffParams) → `null`: shows two texts
     /// side by side.
     pub const OPEN_DIFF: &str = "editor/openDiff";
@@ -670,6 +673,11 @@ pub struct PickFileParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenUrlParams {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CopyParams {
     pub text: String,
 }

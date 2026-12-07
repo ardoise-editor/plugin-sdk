@@ -45,10 +45,10 @@ use crate::protocol::{
     Context, CopyParams, DecorateParams, DeleteOption, DeleteOptions, DiffActionParams, DiffParams,
     DiffTabParams, EditorState, EditorStateParams, FileDecoration, FileParams, InitializeParams,
     Level, LineParams, MergeParams, Message, Named, NotifyParams, OpenFileParams, OpenTextParams,
-    PanelParams, PickFileParams, PickSavePathParams, PublishParams, RenameParams, RenderParams,
-    ReplaceTextParams, RpcError, RunMarksParams, SaveFileParams, SearchItem, SearchItemsParams,
-    SearchPickedParams, SetBaseParams, SetOriginParams, Settings, SettingsMode, SettingsPending,
-    StatusParams, TabDirtyParams, TabParams, UiEvent,
+    OpenUrlParams, PanelParams, PickFileParams, PickSavePathParams, PublishParams, RenameParams,
+    RenderParams, ReplaceTextParams, RpcError, RunMarksParams, SaveFileParams, SearchItem,
+    SearchItemsParams, SearchPickedParams, SetBaseParams, SetOriginParams, Settings, SettingsMode,
+    SettingsPending, StatusParams, TabDirtyParams, TabParams, UiEvent,
 };
 use crate::spell::{
     CheckParams, CheckResult, Language as SpellLanguage, LearnParams, SuggestParams,
@@ -640,6 +640,11 @@ impl Host {
     /// Puts a text on the clipboard.
     pub fn copy(&self, text: impl Into<String>) {
         self.notification(methods::COPY, CopyParams { text: text.into() });
+    }
+
+    /// Opens a web page (`https` or `http`) in the browser.
+    pub fn open_url(&self, url: impl Into<String>) {
+        self.notification(methods::OPEN_URL, OpenUrlParams { url: url.into() });
     }
 
     /// Shows two texts side by side: (title, text) each.
