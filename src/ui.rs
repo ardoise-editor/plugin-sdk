@@ -262,6 +262,23 @@ pub enum Node {
         /// new line), as in a chat. Ardoise 2.11; before, Enter is a line.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         submit: Option<String>,
+        /// With `completion`: the plugin is asked while the word at the
+        /// cursor (up to a space) begins with one of these (`/`, `@`), and
+        /// with Ctrl+Space. Empty: after a `.` and while the list is open.
+        /// Ardoise 2.22.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        triggers: Vec<char>,
+        /// Its top edge can be dragged: this action is sent with the height
+        /// asked, in pixels, once let go, and without a value after a double
+        /// click there (back to the usual one). The plugin then draws it
+        /// with that `height`. Ardoise 2.22.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resize: Option<String>,
+        /// It takes files: those dropped on it, or pasted in it, and a
+        /// picture pasted (a screenshot). This action is sent with an
+        /// [`Attached`]. Ardoise 2.22.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attach: Option<String>,
     },
     /// Rows of cells under named columns (the rows of a table): only the
     /// rows on screen are drawn. What the user does comes back as
@@ -276,6 +293,14 @@ pub enum Node {
         /// Its height in pixels (none: its own).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         height: Option<f32>,
+    },
+    /// A picture of the disk (PNG, JPEG, GIF, WebP), whole, at most this
+    /// high, and twice as wide as that. One that can't be read leaves its
+    /// room empty. Ardoise 2.22; an older editor can't draw it.
+    Picture {
+        path: std::path::PathBuf,
+        /// In pixels.
+        height: f32,
     },
     /// A terminal screen: a grid of styled cells the editor draws (see
     /// [`Screen`]). What the user types, the size it gets, the wheel and a
@@ -508,6 +533,21 @@ pub struct MenuItem {
     /// Not an item: a line between two groups. Ardoise 2.20.
     #[serde(default, skip_serializing_if = "is_default")]
     pub separator: bool,
+}
+
+/// The files an editor was given (see [`Node::Editor::attach`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attached {
+    /// A picture pasted is written by the editor in the folder `pasted` of
+    /// the data of the plugin, which removes it when it is done with it.
+    pub files: Vec<std::path::PathBuf>,
+}
+
+impl Attached {
+    /// What an editor was given, from the value of its event.
+    pub fn from_event(event: &crate::protocol::UiEvent) -> Option<Self> {
+        serde_json::from_value(event.value.clone()?).ok()
+    }
 }
 
 /// What a grid sends back, as the `value` of its `ui/event`.
@@ -1179,6 +1219,9 @@ pub fn editor(
         mark: None,
         selection: None,
         submit: None,
+        triggers: Vec::new(),
+        resize: None,
+        attach: None,
     }
 }
 
@@ -1283,6 +1326,14 @@ pub fn image(svg: impl Into<String>) -> Node {
     }
 }
 
+/// A picture of the disk, at most this high.
+pub fn picture(path: impl Into<std::path::PathBuf>, height: f32) -> Node {
+    Node::Picture {
+        path: path.into(),
+        height,
+    }
+}
+
 impl From<Grid> for Node {
     fn from(grid: Grid) -> Node {
         Node::Grid(Box::new(grid))
@@ -1341,6 +1392,38 @@ impl Node {
     pub fn with_completion(mut self) -> Self {
         if let Node::Editor { completion, .. } = &mut self {
             *completion = true;
+        }
+        self
+    }
+
+    /// What the word at the cursor of an editor begins with for the plugin to
+    /// be asked what may come (see [`Node::Editor::triggers`]).
+    pub fn complete_after(mut self, characters: impl IntoIterator<Item = char>) -> Self {
+        if let Node::Editor {
+            completion,
+            triggers,
+            ..
+        } = &mut self
+        {
+            *completion = true;
+            *triggers = characters.into_iter().collect();
+        }
+        self
+    }
+
+    /// What dragging the top edge of an editor sends (see
+    /// [`Node::Editor::resize`]).
+    pub fn on_resize(mut self, action: impl Into<String>) -> Self {
+        if let Node::Editor { resize, .. } = &mut self {
+            *resize = Some(action.into());
+        }
+        self
+    }
+
+    /// What files given to an editor send (see [`Node::Editor::attach`]).
+    pub fn on_attach(mut self, action: impl Into<String>) -> Self {
+        if let Node::Editor { attach, .. } = &mut self {
+            *attach = Some(action.into());
         }
         self
     }
@@ -1922,7 +2005,36 @@ mod tests {
         assert_eq!(serde_json::from_value::<Node>(json).unwrap(), node);
         // Left out when not said.
         let plain = serde_json::to_value(editor("e", "", "")).unwrap();
-        assert!(plain.get("submit").is_none());
+        for key in ["submit", "triggers", "resize", "attach"] {
+            assert!(plain.get(key).is_none(), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_field_that_takes_files_and_a_picture_are_plain_json() {
+        let field = editor("e", "", "")
+            .complete_after(['/', '@'])
+            .on_resize("tall")
+            .on_attach("files");
+        let node = column([field, picture("/tmp/a.png", 60.0)]);
+        let json = serde_json::to_value(&node).unwrap();
+        assert_eq!(
+            json["children"][0],
+            json!({"type": "editor", "id": "e", "value": "", "completion": true,
+                   "triggers": ["/", "@"], "resize": "tall", "attach": "files"})
+        );
+        assert_eq!(
+            json["children"][1],
+            json!({"type": "picture", "path": "/tmp/a.png", "height": 60.0})
+        );
+        assert_eq!(serde_json::from_value::<Node>(json).unwrap(), node);
+        let event = crate::protocol::UiEvent {
+            panel: "p".into(),
+            action: "files".into(),
+            value: Some(json!({"files": ["/tmp/a.png"]})),
+        };
+        let given = Attached::from_event(&event).unwrap();
+        assert_eq!(given.files, [std::path::PathBuf::from("/tmp/a.png")]);
     }
 
     #[test]

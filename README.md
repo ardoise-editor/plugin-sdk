@@ -18,7 +18,7 @@ protocol is described in [the guide](https://ardoise-editor.github.io/ardoise/pl
 
 ```toml
 [dependencies]
-ardoise-plugin = { git = "https://github.com/ardoise-editor/plugin-sdk", tag = "v0.22.0" }
+ardoise-plugin = { git = "https://github.com/ardoise-editor/plugin-sdk", tag = "v0.23.0" }
 ```
 
 ```rust
@@ -107,6 +107,18 @@ A panel with `"location": "right"` stands at the right of the editor.
 `ui::markdown(text)` is drawn as the preview of the editor does, and
 `editor(…).on_submit("send")` sends on Enter (Shift+Enter: a new line). All
 three need Ardoise 2.11.
+
+With Ardoise 2.22, that field also does the following:
+
+- `.on_attach("files")`: it takes the files dropped on it and those pasted, a
+  screenshot too. The event holds a `ui::Attached`. An older editor ignores it.
+- `.on_resize("height")`: its top edge is dragged to make it higher. The event
+  holds the height to draw it with, or nothing to go back to the usual one.
+- `.complete_after(['/', '@'])`: `Plugin::completion` is called while the word
+  at the cursor begins with one of these.
+
+`ui::picture(path, height)` draws a picture of the disk. An older editor can't
+read a panel that has one: ask for 2.22 in `plugin.json`.
 
 ## Completion in files
 
