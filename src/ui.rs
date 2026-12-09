@@ -432,6 +432,12 @@ pub struct Grid {
     /// Its height in pixels (none: all the room left).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f32>,
+    /// How many rows come before its first one (a page further on): the
+    /// numbers in its margin go on from there, `first_row + 1` for the
+    /// first. The events still give a row from 0, in `rows`. Ardoise 2.23;
+    /// before, they start at 1.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub first_row: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2080,6 +2086,12 @@ mod grid_tests {
             }],
         );
         g.menu.push(MenuItem::new("Copy", "copy").key("F4"));
+        // On its first page, no number to say: left out.
+        assert!(serde_json::to_value(Node::from(g.clone()))
+            .unwrap()
+            .get("first_row")
+            .is_none());
+        g.first_row = 500;
         let node: Node = g.into();
         let node = node.height(200.0);
         let json = serde_json::to_value(&node).unwrap();
@@ -2088,6 +2100,7 @@ mod grid_tests {
         assert_eq!(json["height"], 200.0);
         assert!(json["menu"][0].get("enabled").is_none(), "true is left out");
         assert_eq!(json["menu"][0]["key"], "F4");
+        assert_eq!(json["first_row"], 500);
         let back: Node = serde_json::from_value(json).unwrap();
         assert_eq!(back, node);
         let event = crate::protocol::UiEvent {
