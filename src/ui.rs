@@ -455,6 +455,11 @@ pub struct GridColumn {
     /// What its filter field holds.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub filter: String,
+    /// The actions of the menu of the grid that are not offered on its
+    /// cells (a date picker, on a column of texts), nor done by their key
+    /// there. Ardoise 2.23.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu_off: Vec<String>,
 }
 
 /// How a row stands against what is saved.
@@ -2086,6 +2091,16 @@ mod grid_tests {
             }],
         );
         g.menu.push(MenuItem::new("Copy", "copy").key("F4"));
+        // What a column leaves out of the menu goes with it, none by default.
+        assert!(serde_json::to_value(&g.columns[0])
+            .unwrap()
+            .get("menu_off")
+            .is_none());
+        g.columns[0].menu_off.push("pick".into());
+        assert_eq!(
+            serde_json::to_value(&g.columns[0]).unwrap()["menu_off"],
+            json!(["pick"])
+        );
         // On its first page, no number to say: left out.
         assert!(serde_json::to_value(Node::from(g.clone()))
             .unwrap()
