@@ -449,6 +449,11 @@ pub struct TabParams {
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
+    /// A tab drawn on this color (`[r, g, b]`), faint: what belongs to a
+    /// data source of that color. Opened again with another, it takes it.
+    /// Ardoise 2.24.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<[u8; 3]>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1042,6 +1047,7 @@ mod tests {
         assert_eq!(json["dialog"], true);
         assert_eq!(json["icon"], "database");
         assert_eq!(json["subtitle"], "PostgreSQL, MySQL or SQLite");
+        assert!(json.get("tint").is_none());
 
         assert_eq!(serde_json::from_value::<TabParams>(json).unwrap(), dialog);
     }

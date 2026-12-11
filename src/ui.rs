@@ -279,6 +279,18 @@ pub enum Node {
         /// [`Attached`]. Ardoise 2.22.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         attach: Option<String>,
+        /// A field of one line, as high as a line of text (a condition):
+        /// Enter sends `submit`, never a new line, and its completions open
+        /// under it, over what follows. Ardoise 2.24; before, an editor.
+        #[serde(default, skip_serializing_if = "is_default")]
+        line: bool,
+        /// Shown dimmed while it is empty. Ardoise 2.24.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        placeholder: String,
+        /// Its text drawn on this color (`[r, g, b]`), faint: a console of a
+        /// data source of that color. Ardoise 2.24.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tint: Option<[u8; 3]>,
     },
     /// Rows of cells under named columns (the rows of a table): only the
     /// rows on screen are drawn. What the user does comes back as
@@ -786,6 +798,10 @@ pub struct TreeItem {
     /// Ardoise 2.20.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<MenuItem>,
+    /// The row and all those under it drawn on this color (`[r, g, b]`),
+    /// faint: what belongs to a data source of that color. Ardoise 2.24.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<[u8; 3]>,
 }
 
 /// A place in an editor: a line and a column, in characters, from 0.
@@ -1211,6 +1227,7 @@ pub fn tree_item(id: impl Into<String>, label: impl Into<String>) -> TreeItem {
         selected: false,
         strong: false,
         tools: Vec::new(),
+        tint: None,
     }
 }
 
@@ -1233,6 +1250,9 @@ pub fn editor(
         triggers: Vec::new(),
         resize: None,
         attach: None,
+        line: false,
+        placeholder: String::new(),
+        tint: None,
     }
 }
 
@@ -1435,6 +1455,27 @@ impl Node {
     pub fn on_attach(mut self, action: impl Into<String>) -> Self {
         if let Node::Editor { attach, .. } = &mut self {
             *attach = Some(action.into());
+        }
+        self
+    }
+
+    /// An editor of one line (see [`Node::Editor::line`]), `placeholder`
+    /// shown while it is empty.
+    pub fn one_line(mut self, hint: impl Into<String>) -> Self {
+        if let Node::Editor {
+            line, placeholder, ..
+        } = &mut self
+        {
+            *line = true;
+            *placeholder = hint.into();
+        }
+        self
+    }
+
+    /// An editor whose text is on this color (see [`Node::Editor::tint`]).
+    pub fn tinted(mut self, color: [u8; 3]) -> Self {
+        if let Node::Editor { tint, .. } = &mut self {
+            *tint = Some(color);
         }
         self
     }
@@ -1878,6 +1919,12 @@ impl TreeItem {
         self.selected = value;
         self
     }
+
+    /// The row and those under it on this color (see [`TreeItem::tint`]).
+    pub fn tint(mut self, color: [u8; 3]) -> Self {
+        self.tint = Some(color);
+        self
+    }
 }
 
 impl MenuItem {
@@ -2016,9 +2063,44 @@ mod tests {
         assert_eq!(serde_json::from_value::<Node>(json).unwrap(), node);
         // Left out when not said.
         let plain = serde_json::to_value(editor("e", "", "")).unwrap();
-        for key in ["submit", "triggers", "resize", "attach"] {
+        for key in [
+            "submit",
+            "triggers",
+            "resize",
+            "attach",
+            "line",
+            "placeholder",
+        ] {
             assert!(plain.get(key).is_none(), "{key}");
         }
+    }
+
+    #[test]
+    fn an_editor_of_one_line_says_so_with_its_hint() {
+        let field = editor("where", "", "sql")
+            .with_completion()
+            .on_submit("apply")
+            .one_line("price > 10");
+        let json = serde_json::to_value(&field).unwrap();
+        assert_eq!(
+            json,
+            json!({"type": "editor", "id": "where", "value": "", "language": "sql",
+                   "completion": true, "submit": "apply", "line": true,
+                   "placeholder": "price > 10"})
+        );
+        assert_eq!(serde_json::from_value::<Node>(json).unwrap(), field);
+        let tinted = serde_json::to_value(editor("e", "", "").tinted([1, 2, 3])).unwrap();
+        assert_eq!(tinted["tint"], json!([1, 2, 3]));
+        let row = serde_json::to_value(tree_item("a", "A").tint([4, 5, 6])).unwrap();
+        assert_eq!(row["tint"], json!([4, 5, 6]));
+        assert!(serde_json::to_value(tree_item("a", "A"))
+            .unwrap()
+            .get("tint")
+            .is_none());
+        // What an older plugin sent still reads.
+        let old: Node =
+            serde_json::from_value(json!({"type": "editor", "id": "e", "value": ""})).unwrap();
+        assert_eq!(old, editor("e", "", ""));
     }
 
     #[test]
