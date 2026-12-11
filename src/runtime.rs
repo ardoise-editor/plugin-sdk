@@ -432,14 +432,24 @@ impl Host {
     /// Opens a tab of the plugin among the files (see
     /// [`methods::OPEN_TAB`]); it shows what is rendered for `tab`.
     pub fn open_tab(&self, tab: &str, title: impl Into<String>) -> Result<(), RpcError> {
-        self.open_window(tab, title.into(), false, None, None)
+        self.open_window(tab, title.into(), false, None, None, None)
+    }
+
+    /// The same, the tab drawn on a color (see [`TabParams::tint`]).
+    pub fn open_tab_tinted(
+        &self,
+        tab: &str,
+        title: impl Into<String>,
+        tint: Option<[u8; 3]>,
+    ) -> Result<(), RpcError> {
+        self.open_window(tab, title.into(), false, None, None, tint)
     }
 
     /// Opens a dialog of the plugin over the editor: a window with the
     /// title, a cross and Escape to close it. It shows what is rendered for
     /// `tab`, and [`Host::close_tab`] closes it.
     pub fn open_dialog(&self, tab: &str, title: impl Into<String>) -> Result<(), RpcError> {
-        self.open_window(tab, title.into(), true, None, None)
+        self.open_window(tab, title.into(), true, None, None, None)
     }
 
     /// The same with a picto (a Lucide icon name) in its header, and a line
@@ -457,6 +467,7 @@ impl Host {
             true,
             Some(icon.to_string()),
             Some(subtitle.into()),
+            None,
         )
     }
 
@@ -467,6 +478,7 @@ impl Host {
         dialog: bool,
         icon: Option<String>,
         subtitle: Option<String>,
+        tint: Option<[u8; 3]>,
     ) -> Result<(), RpcError> {
         self.request::<Value>(
             methods::OPEN_TAB,
@@ -476,6 +488,7 @@ impl Host {
                 dialog,
                 icon,
                 subtitle,
+                tint,
             },
         )
         .map(|_| ())
