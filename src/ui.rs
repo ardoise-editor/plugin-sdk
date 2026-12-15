@@ -139,6 +139,10 @@ pub enum Node {
         /// Its width in pixels; else as wide as its longest option.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<f32>,
+        /// The option chosen is written in this tone (a method, GET in
+        /// green). Ardoise 2.26.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
     },
     /// Rows to click; a click sends the `id` of the list and of the row.
     List {
@@ -450,6 +454,10 @@ pub struct Grid {
     /// before, they start at 1.
     #[serde(default, skip_serializing_if = "is_default")]
     pub first_row: usize,
+    /// No numbers in the margin (a short list of pairs, not rows of data).
+    /// Ardoise 2.26.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub plain: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -472,6 +480,9 @@ pub struct GridColumn {
     /// there. Ardoise 2.23.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu_off: Vec<String>,
+    /// Its cells in a fixed-width font (values, codes). Ardoise 2.26.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub mono: bool,
 }
 
 /// How a row stands against what is saved.
@@ -657,6 +668,11 @@ pub enum Tone {
     Accent,
     /// Blue: what comes in (commits to pull, a remote). Ardoise 2.20.
     Info,
+    /// Red: what fails or cannot be undone (a server error, a delete).
+    /// Ardoise 2.26; before, it is drawn as `Warn`.
+    Danger,
+    /// Violet: a change in place (PATCH). Ardoise 2.26; before, `Warn`.
+    Violet,
 }
 
 /// A pill after the label of an item.
@@ -802,6 +818,10 @@ pub struct TreeItem {
     /// faint: what belongs to a data source of that color. Ardoise 2.24.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tint: Option<[u8; 3]>,
+    /// A pill at the right edge of the row (a method, a count), whatever the
+    /// length of its text. Ardoise 2.26.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<Badge>,
 }
 
 /// A place in an editor: a line and a column, in characters, from 0.
@@ -1181,6 +1201,7 @@ pub fn select(
         placeholder: String::new(),
         monospace_fonts: false,
         width: None,
+        tone: None,
     }
 }
 
@@ -1228,6 +1249,7 @@ pub fn tree_item(id: impl Into<String>, label: impl Into<String>) -> TreeItem {
         strong: false,
         tools: Vec::new(),
         tint: None,
+        badge: None,
     }
 }
 
@@ -1784,6 +1806,14 @@ impl Node {
         self
     }
 
+    /// Writes the option chosen in a tone (see [`Node::Select::tone`]).
+    pub fn tone(mut self, value: Tone) -> Self {
+        if let Node::Select { tone, .. } = &mut self {
+            *tone = Some(value);
+        }
+        self
+    }
+
     /// The text shown in an empty choice.
     pub fn placeholder(mut self, value: impl Into<String>) -> Self {
         if let Node::Select { placeholder, .. } = &mut self {
@@ -1891,6 +1921,15 @@ impl TreeItem {
     /// A box before the label.
     pub fn check(mut self, value: Check) -> Self {
         self.check = Some(value);
+        self
+    }
+
+    /// A pill at the right edge of the row.
+    pub fn badge(mut self, text: impl Into<String>, tone: Tone) -> Self {
+        self.badge = Some(Badge {
+            text: text.into(),
+            tone,
+        });
         self
     }
 
@@ -2498,5 +2537,38 @@ mod grid_tests {
             json.contains("\"type\":\"commits\"") && json.contains("\"to_below\":[[1,2],[2,3]]")
         );
         assert_eq!(serde_json::from_str::<Node>(&json).unwrap(), node);
+    }
+
+    #[test]
+    fn a_tree_row_can_carry_a_badge_at_its_right_and_old_rows_still_read() {
+        let row = tree_item("r", "GET users").badge("GET", Tone::Good);
+        let json = serde_json::to_string(&row).unwrap();
+        assert!(json.contains("\"badge\":{\"text\":\"GET\",\"tone\":\"good\"}"));
+        let back: TreeItem = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, row);
+        let old: TreeItem = serde_json::from_str("{\"id\":\"a\",\"label\":\"b\"}").unwrap();
+        assert_eq!(old.badge, None);
+    }
+
+    #[test]
+    fn a_select_a_column_and_a_tone_can_carry_what_2_26_adds() {
+        let n = select("m", ["GET"], Some("GET".into())).tone(Tone::Danger);
+        let v = serde_json::to_value(&n).unwrap();
+        assert_eq!(v["tone"], "danger");
+        // Old nodes still read, and say nothing of what is not set.
+        let old: Node = serde_json::from_value(
+            serde_json::json!({"type": "select", "id": "m", "options": ["a"]}),
+        )
+        .unwrap();
+        assert!(matches!(old, Node::Select { tone: None, .. }));
+        let c: GridColumn =
+            serde_json::from_value(serde_json::json!({"name": "n", "mono": true})).unwrap();
+        assert!(c.mono);
+        assert!(!serde_json::to_string(&GridColumn::default())
+            .unwrap()
+            .contains("mono"));
+        assert!(!serde_json::to_string(&Grid::default())
+            .unwrap()
+            .contains("plain"));
     }
 }
