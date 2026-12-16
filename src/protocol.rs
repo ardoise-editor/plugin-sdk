@@ -76,6 +76,10 @@ pub mod methods {
     /// Notification, [`PanelParams`](super::PanelParams) with the tab as
     /// `panel`: a tab of the plugin was closed.
     pub const TAB_CLOSED: &str = "tab/closed";
+    /// Notification, [`PanelParams`](super::PanelParams) with the tab as
+    /// `panel`: a tab of the plugin came in front (the user picked it).
+    /// Ardoise 2.27.
+    pub const TAB_ACTIVATED: &str = "tab/activated";
     /// Notification, [`PanelParams`](super::PanelParams): the user asked to
     /// save the tab (Ctrl/Cmd+S).
     pub const TAB_SAVE: &str = "tab/save";

@@ -81,6 +81,9 @@ pub trait Plugin {
     fn run_mark_clicked(&mut self, host: &Host, path: &Path, line: usize) {}
     /// A tab of the plugin was closed.
     fn tab_closed(&mut self, host: &Host, tab: &str) {}
+    /// A tab of the plugin came in front: the user picked it, or it came
+    /// back with the session. Ardoise 2.27; an older editor never says it.
+    fn tab_activated(&mut self, host: &Host, tab: &str) {}
     /// The user asked to save a tab of the plugin.
     fn tab_save(&mut self, host: &Host, tab: &str) {}
     /// The user did something in a panel.
@@ -865,6 +868,11 @@ fn dispatch(plugin: &mut impl Plugin, host: &Host, method: &str, params: Value) 
                 plugin.tab_closed(host, &p.panel);
             }
         }
+        methods::TAB_ACTIVATED => {
+            if let Some(p) = parse::<PanelParams>(params) {
+                plugin.tab_activated(host, &p.panel);
+            }
+        }
         methods::TAB_SAVE => {
             if let Some(p) = parse::<PanelParams>(params) {
                 plugin.tab_save(host, &p.panel);
@@ -1366,5 +1374,34 @@ mod tests {
                 json!({"message": "Sure?"})
             )]
         );
+    }
+
+    #[test]
+    fn a_tab_that_comes_in_front_is_told_to_the_plugin() {
+        #[derive(Default)]
+        struct Tabs(Vec<String>);
+        impl Plugin for Tabs {
+            fn tab_activated(&mut self, _: &Host, tab: &str) {
+                self.0.push(format!("front {tab}"));
+            }
+            fn tab_closed(&mut self, _: &Host, tab: &str) {
+                self.0.push(format!("closed {tab}"));
+            }
+        }
+        let host = Host::to_writer(Shared::default());
+        let mut plugin = Tabs::default();
+        dispatch(
+            &mut plugin,
+            &host,
+            methods::TAB_ACTIVATED,
+            json!({"panel": "req-2"}),
+        );
+        dispatch(
+            &mut plugin,
+            &host,
+            methods::TAB_CLOSED,
+            json!({"panel": "req-1"}),
+        );
+        assert_eq!(plugin.0, ["front req-2", "closed req-1"]);
     }
 }
